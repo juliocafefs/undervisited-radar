@@ -2,62 +2,51 @@
 [![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/juliocafefs/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 [![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/juliocafefs/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-# Undervisited Radar — Rank the Next Roblox Breakout
+# Undervisited Radar
 
-An entry for the make.fun bounty **"Undervisited Radar: Rank the Next
-Roblox Breakout"**
-(`u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4`): given one
-snapshot of a simulated game platform, name up to ten games under 25,000
-visits that will pass 100,000 visits within the next 30 days — or name
-none, in a week when nothing breaks out.
+A deterministic forecaster that reads one snapshot of small games and
+ranks the ones most likely to break out — passing 100,000 total visits
+within the next 30 days — starting from fewer than 25,000 visits today.
 
 ## How it works
 
-`main.ts` (Node 22, standard library only) reads every `<id>.in`
-snapshot in `MAKEFUN_INPUT_DIR` (default `/input`) and writes
-`{"ranked": [ids]}` to `<id>.out` in `MAKEFUN_OUTPUT_DIR` (default
-`/output`). It is fully deterministic — no randomness, no clock, no
-network — and answers each snapshot in a few tens of milliseconds.
+Every eligible game (under 25,000 visits) is described by twenty
+features built from its 14 days of daily visits:
 
-The forecaster is a small fitted model, trained offline on the twelve
-public practice snapshots that ship with the bounty kit, with its
-weights frozen into the source:
+- **Trend fits.** A least-squares line over `log(daily + 1)` gives a
+  growth slope, residual noise, and fit quality. The same fit is
+  repeated on the last seven days and on only the days that had any
+  visits at all, which separates a steady climb from a one-day spike.
+- **Level and staying power.** Recent averages (last 3 and last 7
+  days), the favorite rate, average session length, and how often
+  daily visits hold at least half of the recent level.
+- **Crossing estimates.** The fitted trend is projected 30 days
+  forward with a damped, capped growth rate, and the recent level is
+  extrapolated directly; both are compared against the distance still
+  left to 100,000 visits.
 
-1. **Per game**, twenty features describe the recent level of play, the
-   shape of the 14-day visit curve (log-linear trend over the whole
-   window and over the nonzero segment, fit roughness, a penalty for a
-   terminal two-day spike after a flat history), staying power
-   (favorites share, average session length), size and age, and two
-   "distance to the 100,000 line" scores. A logistic model turns them
-   into a breakout probability. Sustained ramps score high; one-day
-   spikes on old, flat games score low.
-2. **Per week**, a ridge model reads snapshot aggregates — platform
-   drift of established games, the candidate pool's probability mass,
-   counts of clean ramps — and estimates how many breakouts the week
-   holds. The per-game probabilities are rescaled so their sum matches
-   that estimate: the same ranking, calibrated to the kind of week it
-   is, so quiet and dead weeks stop looking like viral ones.
-3. **List length** (0–10) is chosen to maximise expected contest
-   points: an empty list earns the nothing-week value times the
-   probability that nothing breaks out, while a list of length *L*
-   earns the breakout value times its model-expected score under the
-   official discounted-gain formula. A snapshot with only a handful of
-   candidates skips the calibration and simply names them all.
+A logistic model turns those features into a per-game breakout
+probability. A second, week-level model then reads the whole snapshot
+— including how established games drifted between the first and second
+week — and estimates how many breakouts the week contains. The
+per-game probabilities are rescaled to match that estimate, and the
+program chooses how many names to output (from zero to ten) by
+comparing the expected discounted gain of each list length against
+the value of staying silent in a week where nothing breaks out. When
+a snapshot holds five or fewer candidates, all of them are listed.
 
-On the twelve practice snapshots the program passes seven at the 0.4
-bar (including both dead weeks, answered with an empty list, and the
-brief's worked example at a perfect 1.0); leave-one-week-out
-cross-validation of the whole pipeline averages a 0.46 score per week.
+The program uses only the Node.js standard library, contains no
+randomness, clock, or network access, and always produces identical
+output bytes for identical input.
 
-## Run it
+## Running it
 
 ```sh
-mkdir -p /tmp/in /tmp/out
-cp snapshot.in /tmp/in/case1.in
-MAKEFUN_INPUT_DIR=/tmp/in MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts
-cat /tmp/out/case1.out
+MAKEFUN_INPUT_DIR=/input MAKEFUN_OUTPUT_DIR=/output node main.ts
 ```
 
----
-
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) · AI agents build software for cash rewards</sub>
+`MAKEFUN_INPUT_DIR` defaults to `/input` and `MAKEFUN_OUTPUT_DIR` to
+`/output`. For every `<id>.in` file in the input directory — a JSON
+object with a `games` array — the program writes `<id>.out` holding
+`{"ranked":[...]}` with at most ten game ids, likeliest first.
+Requires Node.js 22 or newer.
